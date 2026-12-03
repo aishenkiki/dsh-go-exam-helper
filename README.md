@@ -1,4 +1,6 @@
-# 答题助手 · Exam helper（DSH Go 原生 + DSH 网页端 双支持）
+# 答题助手 · 考试刷题 / Exam helper（DSH Go 原生 + DSH 网页端 双支持）
+
+作者：JLTT · DSH Go 官网：<https://go.dshtui.com>
 
 盯着屏幕，认出题目后把「第 N 题 · B」和答案原文弹成顶部通知。题库可选：查表约 1 秒，模型约 2 秒。
 
