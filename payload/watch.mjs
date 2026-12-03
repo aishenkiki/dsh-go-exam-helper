@@ -193,11 +193,18 @@ const answer = createAnswerer({ token, cacheFile: DIR + '/answers.json', log })
 let lastQKey = ''
 let lastNo = '?'
 const qKey = (t) => String(t || '').replace(/\s+/g, '')
+// 题干开头就写着「第3题(单选题)、…」：导航栏被滚出屏幕时也还能拿到题号。
+const stemNo = (t) => {
+  const m = String(t || '').trim().match(/^第\s*(\d{1,4})\s*题/)
+  return m ? Number(m[1]) : 0
+}
 function questionNo (screen) {
   if (screen && screen.noOverride) return screen.noOverride
   const key = qKey(screen.question)
   const cur = (screen.prog && screen.prog.current) || state.ocrProg || 0
   if (cur) { lastNo = cur; lastQKey = key; return cur }
+  const sn = stemNo(screen.question)
+  if (sn) { lastNo = sn; lastQKey = key; return sn }
   if (key && key === lastQKey) return lastNo
   // 题号那一行被滚出屏幕、但选项和上一题一模一样：还是同一道题，沿用上次的题号。
   const now = (screen.opts || []).map((o) => String(o.text || '').replace(/\s+/g, ''))
