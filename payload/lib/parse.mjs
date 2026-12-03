@@ -49,7 +49,9 @@ export function progress (els) {
     const flat = e.text.replace(/\s*[·•‧・]\s*/g, ' ')
     const m = flat.match(/(\d{1,4})\s*\/\s*(\d{1,5})/)
     if (!m) continue
-    const strong = e.role === '进度' || /^\s*\d+\s*\/\s*\d+\s*$/.test(e.text)
+    // 「纯进度行」也要用归一化后的 flat 判断：真实案例里底部导航是「3 · / · 10」，
+    // 角色是普通文本、又不含「单选题」，用原文判 strong 会把整行丢掉，题号就成了「?」。
+    const strong = e.role === '进度' || /^\s*\d+\s*\/\s*\d+\s*$/.test(flat)
     // 滚动之后这一行常被合成「2 / 2323 · 单选题 · …」，不再是独立的数字元素，
     // 所以带题型字样的行也算数（只有答题页才会出现「单选题」这种词）。
     const quizHint = /单选题|多选题|判断题|答题卡|进度/.test(e.text)
