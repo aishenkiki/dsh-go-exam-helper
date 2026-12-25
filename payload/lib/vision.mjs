@@ -56,34 +56,41 @@ function shrink (jpgPath, fs, maxw = 760) {
   })
 }
 
-export async function readAndAnswer (jpgPath, { token, fetchImpl = fetch, fs, multi = false, graphic = false }) {
+export async function readAndAnswer (jpgPath, { token, client = null, fetchImpl = fetch, fs, multi = false, graphic = false }) {
   const sendPath = await shrink(jpgPath, fs)
-  const b64 = fs.readFileSync(sendPath).toString('base64')
-  const r = await fetchImpl('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: { 'x-dsh-auth-token': token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'deepseek-chat',
-      temperature: 0,
-      max_tokens: 600,
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'text', text: graphic
-            ? GRAPHIC_PROMPT
-            : multi
-              ? PROMPT + '\n- 这是多选题：answer 写所有正确选项的字母，如 "AC"（不要空格、不要逗号）。'
-              : PROMPT },
-          { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64 } },
-        ],
-      }],
-    }),
-    signal: AbortSignal.timeout(60000),
-  })
-  if (!r.ok) throw new Error('vision HTTP ' + r.status)
-  const j = await r.json()
-  const msg = j.choices?.[0]?.message || {}
-  const data = parseJson(msg.content || '')
+  const prompt = graphic
+    ? GRAPHIC_PROMPT
+    : multi
+      ? PROMPT + '\n- 这是多选题：answer 写所有正确选项的字母，如 "AC"（不要空格、不要逗号）。'
+      : PROMPT
+  let content = ''
+  if (client && typeof client.vision === 'function') {
+    // 走 DSH 运行时的视觉模型通道：自动挑支持图片的已配置模型。
+    content = await client.vision(prompt, sendPath, 600)
+  } else {
+    const b64 = fs.readFileSync(sendPath).toString('base64')
+    const r = await fetchImpl('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: { 'x-dsh-auth-token': token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'deepseek-chat',
+        temperature: 0,
+        max_tokens: 600,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64 } },
+          ],
+        }],
+      }),
+      signal: AbortSignal.timeout(60000),
+    })
+    if (!r.ok) throw new Error('vision HTTP ' + r.status)
+    const j = await r.json()
+    content = (j.choices?.[0]?.message || {}).content || ''
+  }
+  const data = parseJson(content || '')
   if (graphic) {
     const g = String(data?.answer || '').toUpperCase().replace(/[^A-F]/g, '')
     if (!g) return null
@@ -91,7 +98,7 @@ export async function readAndAnswer (jpgPath, { token, fetchImpl = fetch, fs, mu
       question: '',
       options: [],
       answer: g[0],
-      confidence: /"confidence"\s*:\s*"low"/i.test(msg.content || '') ? 'low' : 'high',
+      confidence: /"confidence"\s*:\s*"low"/i.test(content || '') ? 'low' : 'high',
       reason: String(data?.reason || ''),
     }
   }
@@ -104,6 +111,6 @@ export async function readAndAnswer (jpgPath, { token, fetchImpl = fetch, fs, mu
     question: String(data.question).trim(),
     options: data.options.map((t, i) => ({ letter: 'ABCDEF'[i], text: String(t).trim() })),
     answer: multi ? letters.join('') : letters[0],
-    confidence: /"confidence"\s*:\s*"low"/i.test(msg.content || '') ? 'low' : 'high',
+    confidence: /"confidence"\s*:\s*"low"/i.test(content || '') ? 'low' : 'high',
   }
 }

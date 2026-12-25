@@ -17,6 +17,7 @@ import { createAnswerer } from './lib/model.mjs'
 import { analyze, analyzeFast } from './lib/pipeline.mjs'
 import { readAndAnswer } from './lib/vision.mjs'
 import { loadBank, norm } from './lib/bank.mjs'
+import { createModelClient, readLegacyToken } from './lib/modelclient.js'
 
 const DIR = path.dirname(fileURLToPath(import.meta.url))
 // 锁必须放在部署目录之外：升级时整目录会被改名，目录内的 pid 文件会跟着走，
@@ -149,28 +150,12 @@ function withTimeout (p, ms, what) {
   return Promise.race([p, guard]).finally(() => clearTimeout(timer))
 }
 
-// 凭据：优先用环境变量，其次读 DSH 的凭据文件。换设备/没登录时不能直接崩掉。
-function readToken () {
-  if (process.env.DSH_TOKEN) return process.env.DSH_TOKEN
-  const candidates = [
-    path.join(os.homedir(), '.dsh', '.credentials.yaml'),
-    '/root/.dsh/.credentials.yaml',
-  ]
-  for (const f of candidates) {
-    try {
-      const text = fs.readFileSync(f, 'utf8')
-      const m = text.match(/deepseek-account-platform\/default:[\s\S]*?token:\s*(\S+)/)
-      if (m) return m[1]
-    } catch {}
-  }
-  return null
-}
-const token = readToken()
-if (!token) {
-  log('没有可用的模型凭据：请在 DSH 设置 → 模型里登录，或设置环境变量 DSH_TOKEN')
-  console.error('没有可用的模型凭据')
-  process.exit(2)
-}
+// 凭据：0.3 起由 DSH 宿主管理，watcher 通过宿主暴露的本机模型通道调用当前模型；
+// 老宿主没有这个通道时退回读旧版凭据文件直连 DeepSeek。
+const token = readLegacyToken()
+const modelClient = createModelClient({ dir: DIR, token, log })
+modelClient.logState()
+const answer = createAnswerer({ token, client: modelClient, cacheFile: DIR + '/answers.json', log })
 
 takeLock()
 process.on('exit', releaseLock)
@@ -184,7 +169,6 @@ const shutdown = () => {
 process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
 
-const answer = createAnswerer({ token, cacheFile: DIR + '/answers.json', log })
 
 // done: 已答题 → 最后一次弹通知的时间（毫秒）
 // 题号：优先用无障碍的进度，其次用 OCR 读到的进度；都没有时，
@@ -476,7 +460,7 @@ async function tick (p) {
     const tV = Date.now()
     if (!letter) {
       try {
-        v = await readAndAnswer(shot, { token, fs, multi, graphic: isGraphic })
+        v = await readAndAnswer(shot, { token, client: modelClient, fs, multi, graphic: isGraphic })
       } catch (e) { log('视觉失败', e.message) }
     }
     visionMs = Date.now() - tV

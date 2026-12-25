@@ -34,7 +34,7 @@ function pickLetters (text, multi) {
 
 const CONF = (text) => (/\"confidence\"\s*:\s*\"low\"/i.test(text) ? 'low' : 'high')
 
-export function createAnswerer ({ token, cacheFile, log = () => {} }) {
+export function createAnswerer ({ token, client = null, cacheFile, log = () => {} }) {
   let cache = {}
   try { cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) } catch {}
   let timer = null
@@ -46,6 +46,8 @@ export function createAnswerer ({ token, cacheFile, log = () => {} }) {
   }
 
   async function callModel (content, maxTokens = 24) {
+    // 有 DSH 运行时模型通道就用它（0.3 起凭据由宿主管理，插件读不到旧 token）。
+    if (client && typeof client.text === 'function') return client.text(content, maxTokens)
     const r = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST',
       headers: { 'x-dsh-auth-token': token, 'Content-Type': 'application/json' },
